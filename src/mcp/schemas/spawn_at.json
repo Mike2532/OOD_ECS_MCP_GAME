@@ -11,13 +11,13 @@
       "type": "integer",
       "description": "Number of organisms; must equal the number of coordinates.",
       "minimum": 1,
-      "maximum": 1000
+      "maximum": 70
     },
     "coordinates": {
       "type": "array",
       "description": "One world position for each organism.",
       "minItems": 1,
-      "maxItems": 1000,
+      "maxItems": 70,
       "items": {
         "type": "object",
         "properties": {

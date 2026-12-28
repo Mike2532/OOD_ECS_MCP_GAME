@@ -42,7 +42,7 @@ public:
     }
 
 private:
-    static constexpr int m_maxCount = 1000;
+    static constexpr int m_maxCount = 70;
     OrganismSpawner m_spawner;
 
     static OrganismTemplate ParseType(const std::string& type) {
@@ -61,7 +61,7 @@ private:
     static std::size_t ParseCount(const nlohmann::json& args) {
         const auto& count = args.at("count");
         if (!count.is_number_integer() || count < 1 || count > m_maxCount) {
-            throw std::invalid_argument("count must be an integer between 1 and 1000");
+            throw std::invalid_argument("count must be an integer between 1 and " + std::to_string(m_maxCount));
         }
         return count.get<std::size_t>();
     }

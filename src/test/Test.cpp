@@ -80,6 +80,7 @@ TEST_CASE("Spawn validation rejects invalid requests without creating entities")
     const SpawnHandler spawnHandler(registry, config);
     REQUIRE_THROWS(spawnHandler.SpawnRandom({{"type", "dragon"}, {"count", 1}}));
     REQUIRE_THROWS(spawnHandler.SpawnRandom({{"type", "plant"}, {"count", 0}}));
+    REQUIRE_THROWS(spawnHandler.SpawnRandom({{"type", "plant"}, {"count", 71}}));
     REQUIRE_THROWS(spawnHandler.SpawnAt({{"type", "plant"}, {"count", 2}, {"coordinates", nlohmann::json::array()}}));
     REQUIRE_THROWS(spawnHandler.SpawnAt({{"type", "plant"}, {"count", 1}, {"coordinates", {{{"x", -1}, {"y", 0}}}}}));
     REQUIRE_FALSE(commands.Get().has_value());
