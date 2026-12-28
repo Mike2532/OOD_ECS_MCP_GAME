@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "properties": {
+    "component": {
+      "type": "string",
+      "enum": [
+        "Photosynthesis",
+        "Diet",
+        "Flee",
+        "Movement",
+        "Metabolism",
+        "Reproduction"
+      ]
+    },
+    "factor": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Multiplier for all numeric parameters. Defaults to 1.5.",
+      "default": 1.5
+    }
+  },
+  "required": [
+    "component"
+  ],
+  "additionalProperties": false
+}
