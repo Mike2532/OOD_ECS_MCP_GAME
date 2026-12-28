@@ -28,7 +28,6 @@ public:
         return m_currentEnergy;
     }
 
-
     void AddEnergy(const double value) {
         if (value < 0) {
             throw std::invalid_argument("Added energy must be non-negative");
@@ -41,6 +40,11 @@ public:
             throw std::invalid_argument("Consumed energy must be non-negative");
         }
         m_currentEnergy = std::max(0.0, m_currentEnergy - value);
+    }
+
+    void Multiply(const double factor) {
+        m_maxEnergy *= factor;
+        m_currentEnergy *= factor;
     }
 
 private:

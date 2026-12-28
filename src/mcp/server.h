@@ -125,6 +125,8 @@ private:
         RegisterStep(server, commandQueue, simulationHandler);
         RegisterListComponents(server, commandQueue, mutationHandler);
         RegisterToggleComponent(server, commandQueue, mutationHandler);
+        RegisterMultiplyComponent(server, commandQueue, mutationHandler);
+        RegisterMultiplyComponentForAll(server, commandQueue, mutationHandler);
     }
 
     static void RegisterSpawnRandom(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<SpawnHandler>& spawnHandler) {
@@ -201,7 +203,33 @@ private:
             [handler](const nlohmann::json& args) {
                 return handler->ListComponents(args);
             },
-            "List ECS components and whether they can be toggled with ToggleComponent."
+            "List ECS components and whether they support toggling and multiplication."
+        );
+    }
+
+    static void RegisterMultiplyComponent(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<MutationHandler>& handler) {
+        RegisterAbstract(
+            server,
+            commandQueue,
+            "MultiplyComponent",
+            LoadSchema("multiply_component.json"),
+            [handler](const nlohmann::json& args) {
+                return handler->Multiply(args);
+            },
+            "Multiply all numeric parameters of an existing component on organisms of the given type. Skip organisms without it."
+        );
+    }
+
+    static void RegisterMultiplyComponentForAll(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<MutationHandler>& handler) {
+        RegisterAbstract(
+            server,
+            commandQueue,
+            "MultiplyComponentForAll",
+            LoadSchema("multiply_component_for_all.json"),
+            [handler](const nlohmann::json& args) {
+                return handler->MultiplyForAll(args);
+            },
+            "Multiply all numeric parameters of a component on every entity that has it, regardless of type."
         );
     }
 

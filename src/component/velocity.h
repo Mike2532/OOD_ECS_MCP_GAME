@@ -17,7 +17,6 @@ public:
         return m_velocity;
     }
 
-
     void VelocityUp(const double value) {
         if (value < 0) {
             throw std::invalid_argument("VelocityUp value must be positive");
@@ -34,6 +33,11 @@ public:
         }
         m_velocity = std::max(0.0, m_velocity + value);
     }
+
+    void Multiply(const double factor) {
+        m_velocity *= factor;
+    }
+
 private:
     double m_velocity;
 };

@@ -32,6 +32,12 @@ public:
         return m_energyPerSecond;
     }
 
+    void Multiply(const double factor) {
+        m_detectionRadius *= factor;
+        m_eatingRadius *= factor;
+        m_energyPerSecond *= factor;
+    }
+
 private:
     std::set<FoodType> m_foodTypes;
     double m_detectionRadius;

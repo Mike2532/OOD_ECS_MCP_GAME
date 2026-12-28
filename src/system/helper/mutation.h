@@ -1,6 +1,7 @@
 #ifndef OOD_ECS_MUTATION_H
 #define OOD_ECS_MUTATION_H
 
+#include <array>
 #include <random>
 #include "../../common/config.h"
 #include "../../common/random.h"
@@ -65,9 +66,74 @@ inline void ToggleMutationComponent(Registry& registry, Entity entity, const Mut
     }
 }
 
+constexpr std::array numericMutationComponents{
+    MutationComponent::Photosynthesis, MutationComponent::Diet, MutationComponent::Flee,
+    MutationComponent::Movement, MutationComponent::Metabolism, MutationComponent::Reproduction
+};
+
+inline bool HasNumericMutationComponent(const Registry& registry, const Entity entity, const MutationComponent component) {
+    switch (component) {
+        case MutationComponent::Photosynthesis:
+            return registry.HasComponent<Photosynthesis>(entity);
+        case MutationComponent::Diet:
+            return registry.HasComponent<Diet>(entity);
+        case MutationComponent::Flee:
+            return registry.HasComponent<Flee>(entity);
+        case MutationComponent::Movement:
+            return registry.HasComponent<Movement>(entity);
+        case MutationComponent::Metabolism:
+            return registry.HasComponent<Metabolism>(entity);
+        case MutationComponent::Reproduction:
+            return registry.HasComponent<Reproduction>(entity);
+        default:
+            return false;
+    }
+}
+
+inline void MultiplyMutationComponent(Registry& registry, Entity entity, MutationComponent component, const double factor) {
+    switch (component) {
+        case MutationComponent::Photosynthesis:
+            registry.GetComponent<Photosynthesis>(entity).Multiply(factor);
+            break;
+        case MutationComponent::Diet:
+            registry.GetComponent<Diet>(entity).Multiply(factor);
+            break;
+        case MutationComponent::Flee:
+            registry.GetComponent<Flee>(entity).Multiply(factor);
+            break;
+        case MutationComponent::Movement:
+            registry.GetComponent<Movement>(entity).Multiply(factor);
+            registry.GetComponent<Velocity>(entity).Multiply(factor);
+            break;
+        case MutationComponent::Metabolism:
+            registry.GetComponent<Metabolism>(entity).Multiply(factor);
+            break;
+        case MutationComponent::Reproduction:
+            registry.GetComponent<Reproduction>(entity).Multiply(factor);
+            break;
+        default:
+            break;
+    }
+}
+
 inline void MutateComponent(Registry& registry, Entity entity, std::mt19937& generator) {
-    constexpr auto mutationCount = static_cast<unsigned>(MutationComponent::ToxicityResistance) + 1;
-    ToggleMutationComponent(registry, entity, static_cast<MutationComponent>(generator() % mutationCount), generator);
+    const auto action = generator() % 3;
+    std::array<MutationComponent, numericMutationComponents.size()> components{};
+    std::size_t count = 0;
+    for (const auto component : numericMutationComponents) {
+        if (HasNumericMutationComponent(registry, entity, component)) {
+            components[count++] = component;
+        }
+    }
+
+    if (action == 0 || count == 0) {
+        constexpr auto mutationCount = static_cast<unsigned>(MutationComponent::ToxicityResistance) + 1;
+        ToggleMutationComponent(registry, entity, static_cast<MutationComponent>(generator() % mutationCount), generator);
+        return;
+    }
+
+    const double factor = action == 1 ? 1.5 : 1.0 / 1.5;
+    MultiplyMutationComponent(registry, entity, components[generator() % count], factor);
 }
 
 inline void MutateOffspring(Registry& registry, Entity entity, const Config& config, std::mt19937& generator) {

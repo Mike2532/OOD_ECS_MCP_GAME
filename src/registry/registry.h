@@ -2,6 +2,7 @@
 #define OOD_ECS_REGISTRY_H
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <tuple>
@@ -121,17 +122,19 @@ public:
 
     template <typename T, typename ...Rest, typename Func>
     void Each(Func&& func) {
-        auto firstPool = GetPool<T>();
-        if (!firstPool || (!GetPool<Rest>() || ...)) {
-            return;
-        }
-
-        auto restPools = std::make_tuple(GetPool<Rest>()...);
-        for (auto& [entity, firstComponent] : firstPool->GetAll()) {
-            if ((std::get<std::shared_ptr<ComponentPool<Rest>>>(restPools)->Has(entity) && ...)) {
-                func(entity, firstComponent, std::get<std::shared_ptr<ComponentPool<Rest>>>(restPools)->Get(entity)...);
+        auto pools = std::make_tuple(GetPool<T>(), GetPool<Rest>()...);
+        std::apply([&](const auto&... pool) {
+            if ((!pool || ...)) {
+                return;
             }
-        }
+            if constexpr (sizeof...(Rest) == 0) {
+                for (auto& [entity, component] : std::get<0>(pools)->GetAll()) {
+                    func(entity, component);
+                }
+            } else {
+                EachFromSmallest(func, pool...);
+            }
+        }, pools);
     }
 
 private:
@@ -142,6 +145,24 @@ private:
     std::unordered_map<std::type_index, std::shared_ptr<IComponentPool>> m_components;
     SpatialGrid m_spatialGrid{Config{}.blockSize};
     Entity m_nextEntity = 0;
+
+    template <typename Func, typename... Pools>
+    static void EachFromSmallest(Func& func, const Pools&... pools) {
+        const std::array sizes{pools->GetAll().size()...};
+        const auto smallest = std::min_element(sizes.begin(), sizes.end());
+        auto current = sizes.begin();
+        auto visit = [&](const auto& pool) {
+            if (current++ != smallest) {
+                return;
+            }
+            for (const auto& [entity, component] : pool->GetAll()) {
+                if ((pools->Has(entity) && ...)) {
+                    func(entity, pools->Get(entity)...);
+                }
+            }
+        };
+        (visit(pools), ...);
+    }
 
     template <typename T>
     std::shared_ptr<ComponentPool<T>> GetPool() const {

@@ -7,6 +7,7 @@
 #include <random>
 #include <thread>
 #include <vector>
+#include "../mcp/handlers/mutationhandler.h"
 #include "../mcp/handlers/spawnhandler.h"
 #include "../mcp/server.h"
 #include "../system/simulationstatistics.h"
@@ -196,6 +197,25 @@ TEST_CASE("ECS queries follow component additions and removals") {
     REQUIRE(registry.FindNearby(Position(3, 5), 1).empty());
 }
 
+TEST_CASE("Each matches all components when the middle pool is smallest") {
+    Registry registry;
+    const auto moving = registry.SpawnHerbivore(Position(3, 5));
+    registry.SpawnPlant(Position(7, 9));
+    const auto incomplete = registry.CreateEntity();
+    registry.AddComponent(incomplete, Movement(2, 1));
+    registry.AddComponent(incomplete, Position(1, 2));
+    registry.SpawnPlant(Position(4, 6));
+
+    std::vector<Entity> matched;
+    registry.Each<Position, Movement, Energy>([&](Entity entity, const Position& position, const Movement& movement, Energy& energy) {
+        matched.push_back(entity);
+        energy.ConsumeEnergy(position.GetX() + movement.GetEnergyPerMeter());
+    });
+
+    REQUIRE(matched == std::vector<Entity>{moving});
+    REQUIRE(registry.GetComponent<Energy>(moving).GetCurrentEnergy() == Catch::Approx(46.98));
+}
+
 TEST_CASE("Photosynthesis increases energy up to the maximum") {
     Registry registry;
     const Config config;
@@ -308,6 +328,39 @@ TEST_CASE("Toxic food drains energy unless the eater is resistant") {
     FeedingSystem{}.Run(registry, Time{1});
     REQUIRE(registry.GetComponent<Energy>(eater).GetCurrentEnergy() == 9);
     REQUIRE(registry.GetComponent<Energy>(food).GetCurrentEnergy() == 0);
+}
+
+TEST_CASE("MultiplyComponentForAll scales every owner regardless of tag") {
+    Registry registry;
+    MutationHandler handler(registry);
+    const auto plant = registry.SpawnPlant(Position(10, 10));
+    const auto animal = registry.SpawnHerbivore(Position(20, 10));
+    const auto other = registry.SpawnPredator(Position(30, 10));
+    registry.AddComponent(animal, Photosynthesis(2));
+
+    const nlohmann::json args{{"component", "Photosynthesis"}};
+    REQUIRE(handler.MultiplyForAll(args).at("count") == 2);
+    REQUIRE(registry.GetComponent<Photosynthesis>(plant).GetEnergyPerSecond() == 6);
+    REQUIRE(registry.GetComponent<Photosynthesis>(animal).GetEnergyPerSecond() == 3);
+    REQUIRE_FALSE(registry.HasComponent<Photosynthesis>(other));
+}
+
+TEST_CASE("MultiplyComponent scales movement only on matching organisms with movement") {
+    Registry registry;
+    MutationHandler handler(registry);
+    const auto moving = registry.SpawnHerbivore(Position(10, 10));
+    const auto stationary = registry.SpawnHerbivore(Position(20, 10));
+    const auto predator = registry.SpawnPredator(Position(30, 10));
+    ToggleMovement(registry, stationary);
+
+    const nlohmann::json args{{"type", "herbivore"}, {"component", "Movement"}, {"factor", 1.5}};
+    REQUIRE(handler.Multiply(args).at("count") == 1);
+    const auto& movement = registry.GetComponent<Movement>(moving);
+    REQUIRE(movement.GetNormalSpeed() == 45);
+    REQUIRE(movement.GetEnergyPerMeter() == Catch::Approx(0.03));
+    REQUIRE(registry.GetComponent<Velocity>(moving).GetVelocity() == 45);
+    REQUIRE_FALSE(registry.HasComponent<Movement>(stationary));
+    REQUIRE(registry.GetComponent<Movement>(predator).GetNormalSpeed() == 30);
 }
 
 TEST_CASE("Mutation checks the component mutation probability once") {
@@ -433,7 +486,7 @@ TEST_CASE("Reproduction respects the interval and does not inherit mutations") {
 TEST_CASE("A mutation adds photosynthesis to an offspring") {
     Registry registry;
     const Config config{.mutationProbability = 1};
-    auto generator = std::make_shared<std::mt19937>(27);
+    auto generator = std::make_shared<std::mt19937>(48);
     const Entity parent = registry.SpawnHerbivore(Position(10, 10), 100);
 
     ReproductionSystem{}.Run(registry, Time{10}, config, generator);

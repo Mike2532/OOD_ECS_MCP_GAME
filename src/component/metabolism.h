@@ -13,6 +13,10 @@ public:
         return m_energyPerSecond;
     }
 
+    void Multiply(const double factor) {
+        m_energyPerSecond *= factor;
+    }
+
 private:
     double m_energyPerSecond;
 };
