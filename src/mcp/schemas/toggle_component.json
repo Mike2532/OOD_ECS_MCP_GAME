@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "description": "Toggle a mutation component on every organism of the specified type. Each organism's component is independently added or removed. Movement also toggles Velocity and Direction; Diet and FoodType use random food types when added.",
+  "properties": {
+    "type": {
+      "type": "string",
+      "enum": ["plant", "herbivore", "predator"]
+    },
+    "component": {
+      "type": "string",
+      "enum": ["Photosynthesis", "Diet", "Flee", "Movement", "Metabolism", "FoodType", "Reproduction", "Toxicity", "ToxicityResistance"]
+    }
+  },
+  "required": ["type", "component"],
+  "additionalProperties": false
+}

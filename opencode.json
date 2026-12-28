@@ -1,0 +1,12 @@
+{
+  "mcp": {
+    "servers": {
+      "game": {
+        "type": "remote",
+        "url": "http://127.0.0.1:8080/ecs-game",
+        "protocol": "legacy",
+        "codemode": false
+      }
+    }
+  }
+}

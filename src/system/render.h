@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include "../common/config.h"
+#include "../common/organismtemplate.h"
 #include "../common/time.h"
 #include "../component/diet.h"
 #include "../component/direction.h"
@@ -18,8 +19,6 @@
 #include "../registry/registry.h"
 #include "helper/target.h"
 #include "simulationstatistics.h"
-
-enum class OrganismTemplate{Plant, Herbivore, Predator};
 
 struct SimulationDisplay
 {

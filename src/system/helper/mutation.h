@@ -31,9 +31,8 @@ inline FoodType RandomFoodType(std::mt19937& generator) {
     return generator() % 2 == 0 ? FoodType::Plant : FoodType::Animal;
 }
 
-inline void MutateComponent(Registry& registry, Entity entity, std::mt19937& generator) {
-    constexpr auto mutationCount = static_cast<unsigned>(MutationComponent::ToxicityResistance) + 1;
-    switch (static_cast<MutationComponent>(generator() % mutationCount)) {
+inline void ToggleMutationComponent(Registry& registry, Entity entity, const MutationComponent component, std::mt19937& generator) {
+    switch (component) {
         case MutationComponent::Photosynthesis:
             ToggleComponent(registry, entity, Photosynthesis(4));
             break;
@@ -64,6 +63,11 @@ inline void MutateComponent(Registry& registry, Entity entity, std::mt19937& gen
             ToggleComponent(registry, entity, ToxicityResistance{});
             break;
     }
+}
+
+inline void MutateComponent(Registry& registry, Entity entity, std::mt19937& generator) {
+    constexpr auto mutationCount = static_cast<unsigned>(MutationComponent::ToxicityResistance) + 1;
+    ToggleMutationComponent(registry, entity, static_cast<MutationComponent>(generator() % mutationCount), generator);
 }
 
 inline void MutateOffspring(Registry& registry, Entity entity, const Config& config, std::mt19937& generator) {

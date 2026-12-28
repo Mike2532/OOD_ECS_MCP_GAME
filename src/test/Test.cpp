@@ -1,9 +1,14 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <memory>
 #include <random>
+#include <thread>
 #include <vector>
+#include "../mcp/handlers/spawnhandler.h"
+#include "../mcp/server.h"
 #include "../system/simulationstatistics.h"
 #include "../world/world.h"
 
@@ -14,6 +19,156 @@ std::vector<Entity> GetOrganisms(Registry& registry) {
     });
     std::ranges::sort(entities);
     return entities;
+}
+
+class SpawnTestHelper
+{
+public:
+    static std::optional<CommandQueue::Command> TakeCommand(CommandQueue& commands) {
+        std::optional<CommandQueue::Command> command;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!(command = commands.Get()) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
+        if (!command) {
+            commands.Close();
+        }
+        return command;
+    }
+};
+
+TEST_CASE("Spawn requests create requested organisms on the game thread") {
+    Registry registry;
+    CommandQueue commands;
+    const Config config;
+    const SpawnHandler spawnHandler(registry, config);
+
+    for (const auto& type : {"plant", "herbivore", "predator"}) {
+        const nlohmann::json args = {
+            {"type", type}, {"count", 2},
+            {"coordinates", {{{"x", 10}, {"y", 20}}, {{"x", 30}, {"y", 40}}}}
+        };
+        auto result = std::async(std::launch::async, [&commands, &spawnHandler, args] {
+            return MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& input) {
+                return spawnHandler.SpawnAt(input);
+            }, args);
+        });
+        auto command = SpawnTestHelper::TakeCommand(commands);
+        REQUIRE(command.has_value());
+        (*command)();
+        const auto response = result.get();
+        REQUIRE_FALSE(response.is_error.value_or(false));
+        const auto output = nlohmann::json::parse(std::get<mcp::TextContent>(response.content.at(0)).text);
+        REQUIRE(output.at("count") == 2);
+        for (const auto& item : output.at("entities")) {
+            const Entity entity = item.at("id").get<Entity>();
+            REQUIRE(registry.HasComponent<Position>(entity));
+            REQUIRE(registry.GetComponent<Position>(entity).GetX() == item.at("x").get<double>());
+            REQUIRE(registry.GetComponent<Position>(entity).GetY() == item.at("y").get<double>());
+            REQUIRE(registry.HasComponent<PlantTag>(entity) == (std::string(type) == "plant"));
+            REQUIRE(registry.HasComponent<HerbivoreTag>(entity) == (std::string(type) == "herbivore"));
+            REQUIRE(registry.HasComponent<PredatorTag>(entity) == (std::string(type) == "predator"));
+        }
+    }
+}
+
+TEST_CASE("Spawn validation rejects invalid requests without creating entities") {
+    Registry registry;
+    CommandQueue commands;
+    const Config config;
+    const SpawnHandler spawnHandler(registry, config);
+    REQUIRE_THROWS(spawnHandler.SpawnRandom({{"type", "dragon"}, {"count", 1}}));
+    REQUIRE_THROWS(spawnHandler.SpawnRandom({{"type", "plant"}, {"count", 0}}));
+    REQUIRE_THROWS(spawnHandler.SpawnAt({{"type", "plant"}, {"count", 2}, {"coordinates", nlohmann::json::array()}}));
+    REQUIRE_THROWS(spawnHandler.SpawnAt({{"type", "plant"}, {"count", 1}, {"coordinates", {{{"x", -1}, {"y", 0}}}}}));
+    REQUIRE_FALSE(commands.Get().has_value());
+    REQUIRE(GetOrganisms(registry).empty());
+}
+
+TEST_CASE("Organism spawner applies world bounds and returns entity identifiers") {
+    Registry registry;
+    const Config config;
+    const OrganismSpawner spawner(registry, config.worldWidth, config.worldHeight);
+    const Position boundary(config.worldWidth, config.worldHeight);
+    const auto entity = spawner.SpawnAt(boundary, OrganismTemplate::Plant);
+    REQUIRE(entity.has_value());
+    REQUIRE(registry.HasComponent<PlantTag>(*entity));
+    REQUIRE(registry.GetComponent<Position>(*entity).GetPosition() == boundary.GetPosition());
+    REQUIRE_FALSE(spawner.SpawnAt(Position(-1, 0), OrganismTemplate::Plant).has_value());
+    REQUIRE_FALSE(spawner.SpawnAt(Position(config.worldWidth + 1, 0), OrganismTemplate::Plant).has_value());
+    REQUIRE(GetOrganisms(registry).size() == 1);
+}
+
+TEST_CASE("Random spawn stays in bounds and a closed queue rejects requests") {
+    Registry registry;
+    CommandQueue commands;
+    const Config config;
+    const SpawnHandler spawnHandler(registry, config);
+    auto result = std::async(std::launch::async, [&commands, &spawnHandler] {
+        return MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& args) {
+            return spawnHandler.SpawnRandom(args);
+        }, {{"type", "plant"}, {"count", 3}});
+    });
+    auto command = SpawnTestHelper::TakeCommand(commands);
+    REQUIRE(command.has_value());
+    (*command)();
+    const auto response = result.get();
+    REQUIRE_FALSE(response.is_error.value_or(false));
+    const auto output = nlohmann::json::parse(std::get<mcp::TextContent>(response.content.at(0)).text);
+    REQUIRE(output.at("entities").size() == 3);
+    for (const auto& item : output.at("entities")) {
+        REQUIRE(item.at("x").get<double>() >= 0);
+        REQUIRE(item.at("x").get<double>() < config.worldWidth);
+        REQUIRE(item.at("y").get<double>() >= 0);
+        REQUIRE(item.at("y").get<double>() < config.worldHeight);
+    }
+    commands.Close();
+    const auto rejected = MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& args) {
+        return spawnHandler.SpawnRandom(args);
+    }, {{"type", "plant"}, {"count", 1}});
+    REQUIRE(rejected.is_error.value_or(false));
+}
+
+TEST_CASE("Closing the queue releases pending results") {
+    CommandQueue commands;
+    auto promise = std::make_shared<std::promise<void>>();
+    auto future = promise->get_future();
+    REQUIRE(commands.Push([promise] { promise->set_value(); }));
+    promise.reset();
+    commands.Close();
+    REQUIRE(future.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
+    REQUIRE_THROWS_AS(future.get(), std::future_error);
+}
+
+TEST_CASE("MCP guard returns errors from arbitrary queued handlers") {
+    CommandQueue commands;
+    auto result = std::async(std::launch::async, [&commands] {
+        return MCPGuard::Execute(commands, [](const nlohmann::json&) -> nlohmann::json {
+            throw std::runtime_error("test failure");
+        }, nlohmann::json::object());
+    });
+    auto command = SpawnTestHelper::TakeCommand(commands);
+    REQUIRE(command.has_value());
+    (*command)();
+    const auto response = result.get();
+    REQUIRE(response.is_error.value_or(false));
+    REQUIRE(std::get<mcp::TextContent>(response.content.at(0)).text == "test failure");
+}
+
+TEST_CASE("Stopping the queue releases a waiting spawn handler") {
+    Registry registry;
+    CommandQueue commands;
+    const Config config;
+    const SpawnHandler spawnHandler(registry, config);
+    auto result = std::async(std::launch::async, [&commands, &spawnHandler] {
+        return MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& args) {
+            return spawnHandler.SpawnRandom(args);
+        }, {{"type", "plant"}, {"count", 1}});
+    });
+    commands.Close();
+    REQUIRE(result.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    REQUIRE(result.get().is_error.value_or(false));
+    REQUIRE(GetOrganisms(registry).empty());
 }
 
 TEST_CASE("ECS queries follow component additions and removals") {
@@ -352,8 +507,9 @@ TEST_CASE("Organism templates share common component values") {
 
 TEST_CASE("World pause single step speed and restart control simulation time") {
     Registry registry;
+    CommandQueue commands;
     const Config config{.initialPlantCount = 1, .initialHerbivoreCount = 1, .initialPredatorCount = 0};
-    World world(registry, config);
+    World world(registry, config, commands);
     world.Reset();
     const auto initialPosition = registry.GetComponent<Position>(1).GetPosition();
 

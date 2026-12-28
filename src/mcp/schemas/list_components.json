@@ -1,0 +1,6 @@
+{
+  "type": "object",
+  "description": "List ECS components and whether the ToggleComponent tool supports each one.",
+  "properties": {},
+  "additionalProperties": false
+}

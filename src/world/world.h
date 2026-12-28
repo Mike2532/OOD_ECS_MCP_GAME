@@ -8,6 +8,7 @@
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include "../command/command.h"
 #include "../common/config.h"
 #include "../common/random.h"
 #include "../common/time.h"
@@ -21,14 +22,16 @@
 #include "../system/photosynthesis.h"
 #include "../system/render.h"
 #include "../system/reproduction.h"
+#include "organismspawner.h"
 
 class World
 {
 public:
-    World(Registry& registry, const Config& config)
-        : m_registry(registry),
+    World(Registry& registry, const Config& config, CommandQueue& commandQueue)
+        : m_commandQueue(commandQueue), m_registry(registry),
         m_config(config),
-        m_generator(std::make_shared<std::mt19937>(static_cast<std::mt19937::result_type>(config.randomSeed)))
+        m_generator(std::make_shared<std::mt19937>(static_cast<std::mt19937::result_type>(config.randomSeed))),
+        m_spawner(registry, config.worldWidth, config.worldHeight)
     {
         if (m_config.worldWidth <= 0 || m_config.worldHeight <= 0) {
             throw std::invalid_argument("World dimensions must be positive");
@@ -91,6 +94,7 @@ public:
         if (realElapsed.count() < 0) {
             throw std::invalid_argument("Elapsed time must be non-negative");
         }
+        ExecuteMCPCommands();
         if (m_display.paused) {
             return;
         }
@@ -114,30 +118,21 @@ public:
         return m_display.elapsedTime;
     }
 
-    bool SpawnAt(const Position& position, const OrganismTemplate organismTemplate) const {
-        if (!(position.GetX() >= 0 && position.GetX() <= m_config.worldWidth && position.GetY() >= 0 && position.GetY() <= m_config.worldHeight)) {
-            return false;
-        }
+    const SimulationDisplay& GetDisplay() const {
+        return m_display;
+    }
 
-        switch (organismTemplate) {
-            case OrganismTemplate::Plant:
-                m_registry.SpawnPlant(position);
-                return true;
-            case OrganismTemplate::Herbivore:
-                m_registry.SpawnHerbivore(position);
-                return true;
-            case OrganismTemplate::Predator:
-                m_registry.SpawnPredator(position);
-                return true;
-        }
-        return false;
+    bool SpawnAt(const Position& position, const OrganismTemplate organismTemplate) const {
+        return m_spawner.SpawnAt(position, organismTemplate).has_value();
     }
 
 private:
+    CommandQueue& m_commandQueue;
     Registry& m_registry;
     const Config m_config;
     const Time m_timeStep{CalculateTimeStep(m_config)};
     std::shared_ptr<std::mt19937> m_generator;
+    OrganismSpawner m_spawner;
     SimulationDisplay m_display;
     std::uint64_t m_tickCount = 0;
     double m_accumulatedTicks = 0;
@@ -263,10 +258,14 @@ private:
         ReproductionSystem{}.Run(m_registry, m_timeStep, m_config, m_generator);
     }
 
+    void ExecuteMCPCommands() const {
+        while (auto command = m_commandQueue.Get()) {
+            command.value()();
+        }
+    }
+
     Position RandomPosition() {
-        const auto positionX = RandomUnit(*m_generator) * m_config.worldWidth;
-        const auto positionY = RandomUnit(*m_generator) * m_config.worldHeight;
-        return Position(positionX, positionY);
+        return m_spawner.RandomPosition(*m_generator);
     }
 
     void SpawnInitialPopulation() {

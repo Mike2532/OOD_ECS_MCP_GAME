@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "description": "Create organisms at the specified world coordinates.",
+  "properties": {
+    "type": {
+      "type": "string",
+      "description": "Type of organism to create.",
+      "enum": ["plant", "herbivore", "predator"]
+    },
+    "count": {
+      "type": "integer",
+      "description": "Number of organisms; must equal the number of coordinates.",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "coordinates": {
+      "type": "array",
+      "description": "One world position for each organism.",
+      "minItems": 1,
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "x": {"type": "number", "description": "World X coordinate."},
+          "y": {"type": "number", "description": "World Y coordinate."}
+        },
+        "required": ["x", "y"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["type", "count", "coordinates"],
+  "additionalProperties": false
+}

@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "speed": {
+      "type": "number",
+      "description": "Simulation speed; values are clamped to 0.25 through 4."
+    }
+  },
+  "required": ["speed"],
+  "additionalProperties": false
+}
