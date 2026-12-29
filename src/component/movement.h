@@ -17,11 +17,6 @@ public:
         return m_energyPerMeter;
     }
 
-    void Multiply(const double factor) {
-        m_normalSpeed *= factor;
-        m_energyPerMeter *= factor;
-    }
-
 private:
     double m_normalSpeed;
     double m_energyPerMeter;

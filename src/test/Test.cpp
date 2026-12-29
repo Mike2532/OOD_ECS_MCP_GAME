@@ -7,7 +7,6 @@
 #include <random>
 #include <thread>
 #include <vector>
-#include "../mcp/handlers/mutationhandler.h"
 #include "../mcp/handlers/spawnhandler.h"
 #include "../mcp/server.h"
 #include "../system/simulationstatistics.h"
@@ -38,41 +37,6 @@ public:
     }
 };
 
-TEST_CASE("Spawn requests create requested organisms on the game thread") {
-    Registry registry;
-    CommandQueue commands;
-    const Config config;
-    const SpawnHandler spawnHandler(registry, config);
-
-    for (const auto& type : {"plant", "herbivore", "predator"}) {
-        const nlohmann::json args = {
-            {"type", type}, {"count", 2},
-            {"coordinates", {{{"x", 10}, {"y", 20}}, {{"x", 30}, {"y", 40}}}}
-        };
-        auto result = std::async(std::launch::async, [&commands, &spawnHandler, args] {
-            return MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& input) {
-                return spawnHandler.SpawnAt(input);
-            }, args);
-        });
-        auto command = SpawnTestHelper::TakeCommand(commands);
-        REQUIRE(command.has_value());
-        (*command)();
-        const auto response = result.get();
-        REQUIRE_FALSE(response.is_error.value_or(false));
-        const auto output = nlohmann::json::parse(std::get<mcp::TextContent>(response.content.at(0)).text);
-        REQUIRE(output.at("count") == 2);
-        for (const auto& item : output.at("entities")) {
-            const Entity entity = item.at("id").get<Entity>();
-            REQUIRE(registry.HasComponent<Position>(entity));
-            REQUIRE(registry.GetComponent<Position>(entity).GetX() == item.at("x").get<double>());
-            REQUIRE(registry.GetComponent<Position>(entity).GetY() == item.at("y").get<double>());
-            REQUIRE(registry.HasComponent<PlantTag>(entity) == (std::string(type) == "plant"));
-            REQUIRE(registry.HasComponent<HerbivoreTag>(entity) == (std::string(type) == "herbivore"));
-            REQUIRE(registry.HasComponent<PredatorTag>(entity) == (std::string(type) == "predator"));
-        }
-    }
-}
-
 TEST_CASE("Spawn validation rejects invalid requests without creating entities") {
     Registry registry;
     CommandQueue commands;
@@ -101,36 +65,6 @@ TEST_CASE("Organism spawner applies world bounds and returns entity identifiers"
     REQUIRE(GetOrganisms(registry).size() == 1);
 }
 
-TEST_CASE("Random spawn stays in bounds and a closed queue rejects requests") {
-    Registry registry;
-    CommandQueue commands;
-    const Config config;
-    const SpawnHandler spawnHandler(registry, config);
-    auto result = std::async(std::launch::async, [&commands, &spawnHandler] {
-        return MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& args) {
-            return spawnHandler.SpawnRandom(args);
-        }, {{"type", "plant"}, {"count", 3}});
-    });
-    auto command = SpawnTestHelper::TakeCommand(commands);
-    REQUIRE(command.has_value());
-    (*command)();
-    const auto response = result.get();
-    REQUIRE_FALSE(response.is_error.value_or(false));
-    const auto output = nlohmann::json::parse(std::get<mcp::TextContent>(response.content.at(0)).text);
-    REQUIRE(output.at("entities").size() == 3);
-    for (const auto& item : output.at("entities")) {
-        REQUIRE(item.at("x").get<double>() >= 0);
-        REQUIRE(item.at("x").get<double>() < config.worldWidth);
-        REQUIRE(item.at("y").get<double>() >= 0);
-        REQUIRE(item.at("y").get<double>() < config.worldHeight);
-    }
-    commands.Close();
-    const auto rejected = MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& args) {
-        return spawnHandler.SpawnRandom(args);
-    }, {{"type", "plant"}, {"count", 1}});
-    REQUIRE(rejected.is_error.value_or(false));
-}
-
 TEST_CASE("Closing the queue releases pending results") {
     CommandQueue commands;
     auto promise = std::make_shared<std::promise<void>>();
@@ -140,37 +74,6 @@ TEST_CASE("Closing the queue releases pending results") {
     commands.Close();
     REQUIRE(future.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
     REQUIRE_THROWS_AS(future.get(), std::future_error);
-}
-
-TEST_CASE("MCP guard returns errors from arbitrary queued handlers") {
-    CommandQueue commands;
-    auto result = std::async(std::launch::async, [&commands] {
-        return MCPGuard::Execute(commands, [](const nlohmann::json&) -> nlohmann::json {
-            throw std::runtime_error("test failure");
-        }, nlohmann::json::object());
-    });
-    auto command = SpawnTestHelper::TakeCommand(commands);
-    REQUIRE(command.has_value());
-    (*command)();
-    const auto response = result.get();
-    REQUIRE(response.is_error.value_or(false));
-    REQUIRE(std::get<mcp::TextContent>(response.content.at(0)).text == "test failure");
-}
-
-TEST_CASE("Stopping the queue releases a waiting spawn handler") {
-    Registry registry;
-    CommandQueue commands;
-    const Config config;
-    const SpawnHandler spawnHandler(registry, config);
-    auto result = std::async(std::launch::async, [&commands, &spawnHandler] {
-        return MCPGuard::Execute(commands, [&spawnHandler](const nlohmann::json& args) {
-            return spawnHandler.SpawnRandom(args);
-        }, {{"type", "plant"}, {"count", 1}});
-    });
-    commands.Close();
-    REQUIRE(result.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
-    REQUIRE(result.get().is_error.value_or(false));
-    REQUIRE(GetOrganisms(registry).empty());
 }
 
 TEST_CASE("ECS queries follow component additions and removals") {
@@ -331,39 +234,6 @@ TEST_CASE("Toxic food drains energy unless the eater is resistant") {
     REQUIRE(registry.GetComponent<Energy>(food).GetCurrentEnergy() == 0);
 }
 
-TEST_CASE("MultiplyComponentForAll scales every owner regardless of tag") {
-    Registry registry;
-    MutationHandler handler(registry);
-    const auto plant = registry.SpawnPlant(Position(10, 10));
-    const auto animal = registry.SpawnHerbivore(Position(20, 10));
-    const auto other = registry.SpawnPredator(Position(30, 10));
-    registry.AddComponent(animal, Photosynthesis(2));
-
-    const nlohmann::json args{{"component", "Photosynthesis"}};
-    REQUIRE(handler.MultiplyForAll(args).at("count") == 2);
-    REQUIRE(registry.GetComponent<Photosynthesis>(plant).GetEnergyPerSecond() == 6);
-    REQUIRE(registry.GetComponent<Photosynthesis>(animal).GetEnergyPerSecond() == 3);
-    REQUIRE_FALSE(registry.HasComponent<Photosynthesis>(other));
-}
-
-TEST_CASE("MultiplyComponent scales movement only on matching organisms with movement") {
-    Registry registry;
-    MutationHandler handler(registry);
-    const auto moving = registry.SpawnHerbivore(Position(10, 10));
-    const auto stationary = registry.SpawnHerbivore(Position(20, 10));
-    const auto predator = registry.SpawnPredator(Position(30, 10));
-    ToggleMovement(registry, stationary);
-
-    const nlohmann::json args{{"type", "herbivore"}, {"component", "Movement"}, {"factor", 1.5}};
-    REQUIRE(handler.Multiply(args).at("count") == 1);
-    const auto& movement = registry.GetComponent<Movement>(moving);
-    REQUIRE(movement.GetNormalSpeed() == 45);
-    REQUIRE(movement.GetEnergyPerMeter() == Catch::Approx(0.03));
-    REQUIRE(registry.GetComponent<Velocity>(moving).GetVelocity() == 45);
-    REQUIRE_FALSE(registry.HasComponent<Movement>(stationary));
-    REQUIRE(registry.GetComponent<Movement>(predator).GetNormalSpeed() == 30);
-}
-
 TEST_CASE("Mutation checks the component mutation probability once") {
     Registry registry;
     const Entity entity = registry.CreateEntity();
@@ -487,7 +357,7 @@ TEST_CASE("Reproduction respects the interval and does not inherit mutations") {
 TEST_CASE("A mutation adds photosynthesis to an offspring") {
     Registry registry;
     const Config config{.mutationProbability = 1};
-    auto generator = std::make_shared<std::mt19937>(48);
+    auto generator = std::make_shared<std::mt19937>(27);
     const Entity parent = registry.SpawnHerbivore(Position(10, 10), 100);
 
     ReproductionSystem{}.Run(registry, Time{10}, config, generator);

@@ -1,15 +1,12 @@
 {
   "type": "object",
-  "description": "Create organisms at random positions within the world.",
   "properties": {
     "type": {
       "type": "string",
-      "description": "Type of organism to create.",
       "enum": ["plant", "herbivore", "predator"]
     },
     "count": {
       "type": "integer",
-      "description": "Number of organisms to create.",
       "minimum": 1,
       "maximum": 70
     }

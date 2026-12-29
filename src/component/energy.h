@@ -42,11 +42,6 @@ public:
         m_currentEnergy = std::max(0.0, m_currentEnergy - value);
     }
 
-    void Multiply(const double factor) {
-        m_maxEnergy *= factor;
-        m_currentEnergy *= factor;
-    }
-
 private:
     double m_maxEnergy;
     double m_currentEnergy;

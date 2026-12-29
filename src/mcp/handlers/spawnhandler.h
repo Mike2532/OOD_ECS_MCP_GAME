@@ -5,19 +5,12 @@
 #include <random>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 #include "../../common/config.h"
 #include "../../common/organismtemplate.h"
 #include "../../component/position.h"
 #include "../../registry/registry.h"
 #include "../../world/organismspawner.h"
-
-struct SpawnedOrganism
-{
-    Entity entity;
-    Position position;
-};
 
 class SpawnHandler
 {
@@ -27,18 +20,17 @@ public:
     {
     }
 
-    nlohmann::json SpawnRandom(const nlohmann::json& args) const {
+    void SpawnRandom(const nlohmann::json& args) const {
         const auto type = ParseType(args.at("type").get<std::string>());
         const auto count = ParseCount(args);
-        auto spawned = SpawnRandom(type, count);
-        return FormatResult(spawned);
+        SpawnRandom(type, count);
     }
 
-    nlohmann::json SpawnAt(const nlohmann::json& args) const {
+    void SpawnAt(const nlohmann::json& args) const {
         const auto type = ParseType(args.at("type").get<std::string>());
         const auto count = ParseCount(args);
-        auto spawned = SpawnAt(type, ParsePositions(args.at("coordinates"), count));
-        return FormatResult(spawned);
+        auto positions = ParsePositions(args.at("coordinates"), count);
+        SpawnAt(type, positions);
     }
 
 private:
@@ -78,36 +70,24 @@ private:
         return positions;
     }
 
-    static nlohmann::json FormatResult(const std::vector<SpawnedOrganism>& organisms) {
-        nlohmann::json entities = nlohmann::json::array();
-        for (const auto& organism : organisms) {
-            entities.push_back({{"id", organism.entity}, {"x", organism.position.GetX()}, {"y", organism.position.GetY()}});
-        }
-        return {{"count", entities.size()}, {"entities", std::move(entities)}};
-    }
-
-    std::vector<SpawnedOrganism> SpawnRandom(const OrganismTemplate type, const std::size_t count) const {
+    void SpawnRandom(const OrganismTemplate type, const std::size_t count) const {
         std::mt19937 generator(std::random_device{}());
-        std::vector<Position> positions;
-        positions.reserve(count);
         for (std::size_t i = 0; i < count; ++i) {
-            positions.push_back(m_spawner.RandomPosition(generator));
+            Spawn(type, m_spawner.RandomPosition(generator));
         }
-        return SpawnAt(type, positions);
     }
 
-    std::vector<SpawnedOrganism> SpawnAt(const OrganismTemplate type, const std::vector<Position>& positions) const {
+    void SpawnAt(const OrganismTemplate type, const std::vector<Position>& positions) const {
         ValidatePositions(positions);
-        std::vector<SpawnedOrganism> entities;
-        entities.reserve(positions.size());
         for (const auto& position : positions) {
-            const auto entity = m_spawner.SpawnAt(position, type);
-            if (!entity) {
-                throw std::invalid_argument("invalid organism type or coordinates");
-            }
-            entities.push_back({*entity, position});
+            Spawn(type, position);
         }
-        return entities;
+    }
+
+    void Spawn(const OrganismTemplate type, const Position& position) const {
+        if (!m_spawner.SpawnAt(position, type)) {
+            throw std::invalid_argument("invalid organism type or coordinates");
+        }
     }
 
     void ValidatePositions(const std::vector<Position>& positions) const {

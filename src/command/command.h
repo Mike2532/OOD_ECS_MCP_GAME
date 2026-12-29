@@ -32,11 +32,9 @@ public:
 
     void Close() {
         std::queue<Command> pending;
-        {
-            std::lock_guard lock(m_mutex);
-            m_closed = true;
-            pending.swap(m_commands);
-        }
+        std::lock_guard lock(m_mutex);
+        m_closed = true;
+        pending.swap(m_commands);
     }
 private:
     std::mutex m_mutex;

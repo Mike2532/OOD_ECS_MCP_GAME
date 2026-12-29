@@ -1,9 +1,6 @@
 #ifndef OOD_ECS_REPRODUCTION_H
 #define OOD_ECS_REPRODUCTION_H
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
 #include "../common/time.h"
 
 enum class ReproductionMethod{Division, Reproduction};
@@ -56,15 +53,6 @@ public:
 
     void ResetTimer() {
         m_elapsedTime = Time{0};
-    }
-
-    void Multiply(const double factor) {
-        m_energyThreshold *= factor;
-        m_interval *= factor;
-        const auto count = std::round(m_maxOffspringCount * factor);
-        m_maxOffspringCount = static_cast<unsigned>(std::min<double>(count, std::numeric_limits<unsigned>::max()));
-        m_energyPerOffspring *= factor;
-        m_spawnRadius *= factor;
     }
 
 private:

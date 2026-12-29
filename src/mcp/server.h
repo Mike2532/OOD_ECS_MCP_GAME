@@ -23,11 +23,11 @@
 class MCPGuard
 {
 public:
-    using Handler = std::function<nlohmann::json(const nlohmann::json&)>;
+    using Handler = std::function<std::string(const nlohmann::json&)>;
 
-    MCPGuard(const std::string& host, const int port, const std::string& path,
-        Registry& registry, CommandQueue& commandQueue, const Config& config, World& world
-    ) : m_commandQueue(commandQueue), m_host(InitMCP(host, port, path, registry, commandQueue, config, world)) {
+    MCPGuard(const std::string& host, const int port, const std::string& path, Registry& registry, CommandQueue& commandQueue, const Config& config, World& world)
+        : m_commandQueue(commandQueue), m_host(InitMCP(host, port, path, registry, commandQueue, config, world))
+    {
         m_host.start();
     }
 
@@ -36,33 +36,30 @@ public:
         m_host.stop();
     }
 
-    static mcp::CallToolResult Execute(CommandQueue& commandQueue, Handler handler, const nlohmann::json& args) {
-        try {
-            auto promise = std::make_shared<std::promise<nlohmann::json>>();
-            auto future = promise->get_future();
-            const bool accepted = commandQueue.Push([handler = std::move(handler), args, promise] {
-                CompleteRequest(handler, args, *promise);
-            });
-            if (!accepted) {
-                throw std::runtime_error("game is shutting down");
-            }
-            promise.reset();
-            return {.content = {mcp::TextContent{.text = future.get().dump()}}};
-        } catch (const std::exception& error) {
-            return {.content = {mcp::TextContent{.text = error.what()}}, .is_error = true};
-        }
-    }
-
 private:
     CommandQueue& m_commandQueue;
     mcp::HttpServerHost m_host;
     inline static const std::string m_schemaDirectory = "src/mcp/schemas/";
 
+    static void RegisterCommand(mcp::Server& server, CommandQueue& commandQueue, const std::string& name, const nlohmann::json& schema, std::function<void(const nlohmann::json&)> command, const std::string& description) {
+        RegisterAbstract(
+            server,
+            commandQueue,
+            name,
+            schema,
+            [command](const nlohmann::json& args) {
+                command(args);
+                return "OK";
+            },
+            description
+        );
+    }
+
     static void RegisterAbstract(mcp::Server& server, CommandQueue& commandQueue, const std::string& name, const nlohmann::json& schema, Handler handler, const std::string& description) {
         server.tool(
             name,
             schema,
-            [&commandQueue, handler = std::move(handler)](const nlohmann::json& args) {
+            [&commandQueue, handler](const nlohmann::json& args) {
                 return Execute(commandQueue, handler, args);
             },
             std::nullopt,
@@ -70,11 +67,24 @@ private:
         );
     }
 
-    static void CompleteRequest(const Handler& handler, const nlohmann::json& args, std::promise<nlohmann::json>& promise) {
+    static mcp::CallToolResult Execute(CommandQueue& commandQueue, Handler handler, const nlohmann::json& args) {
         try {
-            promise.set_value(handler(args));
-        } catch (...) {
-            promise.set_exception(std::current_exception());
+            auto promise = std::make_shared<std::promise<std::string>>();
+            auto future = promise->get_future();
+            const bool accepted = commandQueue.Push([handler, args, promise] {
+                try {
+                    promise->set_value(handler(args));
+                } catch (...) {
+                    promise->set_exception(std::current_exception());
+                }
+            });
+            if (!accepted) {
+                throw std::runtime_error("game is shutting down");
+            }
+            promise.reset();
+            return {.content = {mcp::TextContent{.text = future.get()}}};
+        } catch (const std::exception& error) {
+            return {.content = {mcp::TextContent{.text = error.what()}}, .is_error = true};
         }
     }
 
@@ -116,7 +126,6 @@ private:
         const std::shared_ptr<SimulationHandler>& simulationHandler,
         const std::shared_ptr<MutationHandler>& mutationHandler
     ) {
-        RegisterHello(server);
         RegisterSpawnRandom(server, commandQueue, spawnHandler);
         RegisterSpawnAt(server, commandQueue, spawnHandler);
         RegisterWorldInfo(server, commandQueue, worldInfoHandler);
@@ -125,18 +134,16 @@ private:
         RegisterStep(server, commandQueue, simulationHandler);
         RegisterListComponents(server, commandQueue, mutationHandler);
         RegisterToggleComponent(server, commandQueue, mutationHandler);
-        RegisterMultiplyComponent(server, commandQueue, mutationHandler);
-        RegisterMultiplyComponentForAll(server, commandQueue, mutationHandler);
     }
 
     static void RegisterSpawnRandom(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<SpawnHandler>& spawnHandler) {
-        RegisterAbstract(
+        RegisterCommand(
             server,
             commandQueue,
             "SpawnRandom",
             LoadSchema("spawn_random.json"),
             [spawnHandler](const nlohmann::json& args) {
-                return spawnHandler->SpawnRandom(args);
+                spawnHandler->SpawnRandom(args);
             },
             "Create organisms at random positions within the world."
         );
@@ -149,46 +156,46 @@ private:
             "GetWorldInfo",
             LoadSchema("world_info.json"),
             [handler](const nlohmann::json& args) {
-                return handler->GetWorldInfo(args);
+                return handler->GetWorldInfo(args).dump();
             },
             "Get the simulation state and population statistics shown in the game panel."
         );
     }
 
     static void RegisterSetPaused(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<SimulationHandler>& handler) {
-        RegisterAbstract(
+        RegisterCommand(
             server,
             commandQueue,
             "SetPaused",
             LoadSchema("set_paused.json"),
             [handler](const nlohmann::json& args) {
-                return handler->SetPaused(args);
+                handler->SetPaused(args);
             },
             "Pause or resume the simulation."
         );
     }
 
     static void RegisterSetSpeed(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<SimulationHandler>& handler) {
-        RegisterAbstract(
+        RegisterCommand(
             server,
             commandQueue,
             "SetSpeed",
             LoadSchema("set_speed.json"),
             [handler](const nlohmann::json& args) {
-                return handler->SetSpeed(args);
+                handler->SetSpeed(args);
             },
             "Set simulation speed, clamped to the range 0.25 to 4."
         );
     }
 
     static void RegisterStep(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<SimulationHandler>& handler) {
-        RegisterAbstract(
+        RegisterCommand(
             server,
             commandQueue,
             "Step",
             LoadSchema("step.json"),
             [handler](const nlohmann::json& args) {
-                return handler->Step(args);
+                handler->Step(args);
             },
             "Execute one simulation step, including while paused."
         );
@@ -201,73 +208,35 @@ private:
             "ListComponents",
             LoadSchema("list_components.json"),
             [handler](const nlohmann::json& args) {
-                return handler->ListComponents(args);
+                return handler->ListComponents(args).dump();
             },
-            "List ECS components and whether they support toggling and multiplication."
-        );
-    }
-
-    static void RegisterMultiplyComponent(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<MutationHandler>& handler) {
-        RegisterAbstract(
-            server,
-            commandQueue,
-            "MultiplyComponent",
-            LoadSchema("multiply_component.json"),
-            [handler](const nlohmann::json& args) {
-                return handler->Multiply(args);
-            },
-            "Multiply all numeric parameters of an existing component on organisms of the given type. Skip organisms without it."
-        );
-    }
-
-    static void RegisterMultiplyComponentForAll(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<MutationHandler>& handler) {
-        RegisterAbstract(
-            server,
-            commandQueue,
-            "MultiplyComponentForAll",
-            LoadSchema("multiply_component_for_all.json"),
-            [handler](const nlohmann::json& args) {
-                return handler->MultiplyForAll(args);
-            },
-            "Multiply all numeric parameters of a component on every entity that has it, regardless of type."
+            "List ECS components and whether they support toggling."
         );
     }
 
     static void RegisterToggleComponent(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<MutationHandler>& handler) {
-        RegisterAbstract(
+        RegisterCommand(
             server,
             commandQueue,
             "ToggleComponent",
             LoadSchema("toggle_component.json"),
             [handler](const nlohmann::json& args) {
-                return handler->Toggle(args);
+                handler->Toggle(args);
             },
             "Toggle a mutation component independently on every organism of the specified type."
         );
     }
 
     static void RegisterSpawnAt(mcp::Server& server, CommandQueue& commandQueue, const std::shared_ptr<SpawnHandler>& spawnHandler) {
-        RegisterAbstract(
+        RegisterCommand(
             server,
             commandQueue,
             "SpawnAt",
             LoadSchema("spawn_at.json"),
             [spawnHandler](const nlohmann::json& args) {
-                return spawnHandler->SpawnAt(args);
+                spawnHandler->SpawnAt(args);
             },
             "Create organisms at the specified world coordinates."
-        );
-    }
-
-    static void RegisterHello(mcp::Server& server) {
-        server.tool(
-            "hello",
-            LoadSchema("hello.json"),
-            [](const nlohmann::json&) -> mcp::CallToolResult {
-                return {
-                    .content = {mcp::TextContent{.text = "Привет! MCP-сервер игры работает."}}
-                };
-            }
         );
     }
 

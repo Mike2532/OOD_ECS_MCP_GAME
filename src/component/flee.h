@@ -18,11 +18,6 @@ public:
     }
 
 
-    void Multiply(const double factor) {
-        m_dangerRadius *= factor;
-        m_fleeSpeed *= factor;
-    }
-
 private:
     double m_dangerRadius;
     double m_fleeSpeed;
